@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#07070e">
+<title>Голограма — нахили телефон</title>
+<style>
+:root{
+  --void:#07070e;
+  --slate:#12131f;
+  --panel:rgba(20,21,34,.72);
+  --edge:rgba(255,255,255,.10);
+  --edge-hot:rgba(255,255,255,.22);
+  --paper:#eceefc;
+  --mist:#8d92b0;
+  --live:#5ef2c0;
+  --warn:#ffb45e;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+
+  --nx:0;      /* нахил ліворуч/праворуч, -1..1 */
+  --ny:0;      /* нахил вперед/назад,     -1..1 */
+  --power:1;   /* сила ефекту */
+  --tilt:14;   /* макс. кут повороту картки, град */
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  background:var(--void);
+  color:var(--paper);
+  font-family:var(--sans);
+  overflow:hidden;
+  overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+
+/* Атмосфера: спектральна пляма позаду картки, рухається протинапрямку нахилу */
+body::before{
+  content:"";position:fixed;inset:-30%;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(45% 35% at calc(50% - var(--nx)*14%) calc(46% - var(--ny)*12%),
+      rgba(90,150,255,.34), rgba(150,90,255,.20) 42%, transparent 70%),
+    radial-gradient(35% 30% at calc(50% + var(--nx)*20%) calc(60% + var(--ny)*16%),
+      rgba(255,90,180,.20), transparent 68%);
+  filter:blur(28px);
+  transition:none;
+}
+
+.stage{
+  position:relative;z-index:1;
+  height:100dvh;height:100vh;
+  display:flex;flex-direction:column;
+  padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 12px);
+  gap:10px;
+}
+
+/* ── Шапка ───────────────────────────────────────────── */
+.hud{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:0 0 auto}
+.mark{
+  font-family:var(--mono);font-size:11px;letter-spacing:.34em;text-transform:uppercase;
+  color:var(--mist);
+}
+.mark b{color:var(--paper);font-weight:600}
+.state{
+  display:inline-flex;align-items:center;gap:7px;
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--mist);
+  border:1px solid var(--edge);border-radius:999px;
+  padding:5px 10px;background:rgba(255,255,255,.03);
+}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--warn);box-shadow:0 0 10px currentColor;color:var(--warn)}
+.state.on{color:var(--live);border-color:rgba(94,242,192,.30)}
+.state.on .dot{background:var(--live);color:var(--live)}
+
+/* ── Сцена з карткою ─────────────────────────────────── */
+.frame{
+  flex:1 1 auto;min-height:0;
+  display:grid;place-items:center;
+  perspective:1000px;perspective-origin:50% 50%;
+}
+
+.card{
+  position:relative;
+  width:min(84vw,330px);
+  aspect-ratio:3/4;
+  max-height:100%;
+  border-radius:18px;
+  overflow:hidden;
+  isolation:isolate;
+  background:var(--slate);
+  transform:
+    rotateX(calc(var(--ny) * var(--tilt) * -1deg))
+    rotateY(calc(var(--nx) * var(--tilt) * 1deg));
+  transform-style:preserve-3d;
+  box-shadow:
+    0 calc(18px + var(--ny)*10px) calc(40px + var(--ny)*8px) rgba(0,0,0,.55),
+    0 2px 0 rgba(255,255,255,.05) inset;
+  touch-action:none;
+  cursor:grab;
+}
+.card:active{cursor:grabbing}
+.card.drop{outline:2px dashed rgba(255,255,255,.45);outline-offset:-8px}
+
+.art{position:absolute;inset:0;z-index:0}
+.art img,.art svg{width:100%;height:100%;display:block;object-fit:cover}
+
+.lyr{position:absolute;inset:0;pointer-events:none;will-change:background-position,opacity,transform}
+
+/* 1. Дифракційна фольга — щільні спектральні смуги */
+.foil{
+  background-image:repeating-linear-gradient(
+    112deg,
+    hsl(348 100% 62%) 0%,
+    hsl(38 100% 62%)  2.2%,
+    hsl(64 100% 60%)  4.4%,
+    hsl(158 100% 58%) 6.6%,
+    hsl(196 100% 60%) 8.8%,
+    hsl(248 100% 68%) 11%,
+    hsl(310 100% 66%) 13.2%,
+    hsl(348 100% 62%) 15.4%
+  );
+  background-size:340% 340%;
+  background-position:calc(50% + var(--nx)*62%) calc(50% + var(--ny)*62%);
+  mix-blend-mode:color-dodge;
+  filter:brightness(.62) contrast(1.9) saturate(1.25);
+  opacity:calc(.52 * var(--power));
+}
+
+/* 2. Призма — широкий кутовий спектр */
+.prism{
+  inset:-8%;
+  background-image:conic-gradient(from calc(var(--nx)*120deg + 200deg) at
+      calc(50% + var(--nx)*26%) calc(50% + var(--ny)*26%),
+    #ff2f6d,#ffb02e,#f6ff3d,#39ffb0,#33d1ff,#7b5cff,#ff44d0,#ff2f6d);
+  mix-blend-mode:overlay;
+  filter:blur(6px) saturate(1.5);
+  opacity:calc(.55 * var(--power));
+}
+
+/* 3. Глітер — шум крізь рухому маску */
+.sparkle{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='2' seed='7'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size:130px 130px;
+  background-position:calc(50% + var(--nx)*24px) calc(50% + var(--ny)*24px);
+  filter:contrast(940%) brightness(1.35) saturate(2.2);
+  mix-blend-mode:color-dodge;
+  -webkit-mask-image:radial-gradient(60% 45% at calc(50% + var(--nx)*44%) calc(50% - var(--ny)*44%),
+      rgba(0,0,0,1), rgba(0,0,0,.35) 45%, transparent 76%);
+  mask-image:radial-gradient(60% 45% at calc(50% + var(--nx)*44%) calc(50% - var(--ny)*44%),
+      rgba(0,0,0,1), rgba(0,0,0,.35) 45%, transparent 76%);
+  opacity:calc(.5 * var(--power));
+}
+
+/* 4. Відблиск скла */
+.glare{
+  background-image:radial-gradient(38% 30% at calc(50% + var(--nx)*46%) calc(50% - var(--ny)*46%),
+    rgba(255,255,255,.62), rgba(255,255,255,.13) 42%, transparent 68%);
+  mix-blend-mode:soft-light;
+  opacity:calc(.9 * var(--power));
+}
+
+/* Кромка картки */
+.edge{
+  position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  box-shadow:0 0 0 1px rgba(255,255,255,.14) inset;
+  background:linear-gradient(calc(var(--nx)*90deg + 135deg),
+    rgba(255,255,255,.30), transparent 28%, transparent 72%, rgba(255,255,255,.22));
+  -webkit-mask:linear-gradient(#000,#000) content-box,linear-gradient(#000,#000);
+  mask:linear-gradient(#000,#000) content-box,linear-gradient(#000,#000);
+  -webkit-mask-composite:xor;mask-composite:exclude;
+  padding:1.5px;
+}
+
+/* Пресети */
+.card.fx-foil .prism{opacity:0}
+.card.fx-foil .sparkle{opacity:calc(.16 * var(--power))}
+.card.fx-prism .foil{opacity:calc(.16 * var(--power))}
+.card.fx-prism .sparkle{opacity:0}
+.card.fx-glitter .prism{opacity:calc(.18 * var(--power))}
+.card.fx-glitter .foil{opacity:calc(.34 * var(--power))}
+.card.fx-glitter .sparkle{opacity:calc(.85 * var(--power))}
+
+/* ── Показники ───────────────────────────────────────── */
+.readout{
+  flex:0 0 auto;display:flex;align-items:center;gap:12px;
+  font-family:var(--mono);font-size:11px;color:var(--mist);letter-spacing:.06em;
+}
+.readout span b{color:var(--paper);font-weight:600;font-variant-numeric:tabular-nums}
+.scale{
+  flex:1 1 auto;height:3px;border-radius:2px;position:relative;overflow:hidden;
+  background:linear-gradient(90deg,#ff2f6d,#ffb02e,#f6ff3d,#39ffb0,#33d1ff,#7b5cff,#ff44d0);
+  opacity:.35;
+}
+.scale::after{
+  content:"";position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--paper);
+  left:calc(50% + var(--nx)*48%);box-shadow:0 0 8px rgba(255,255,255,.9);
+}
+
+/* ── Панель ──────────────────────────────────────────── */
+.panel{
+  flex:0 0 auto;display:flex;flex-direction:column;gap:9px;
+  background:var(--panel);border:1px solid var(--edge);border-radius:16px;
+  padding:10px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+}
+.row{display:flex;gap:7px;align-items:center}
+.seg{display:flex;gap:4px;flex:1 1 auto;background:rgba(0,0,0,.30);border-radius:11px;padding:3px}
+.seg button{flex:1 1 0;min-width:0}
+button{
+  font-family:var(--mono);font-size:11px;letter-spacing:.10em;text-transform:uppercase;
+  color:var(--mist);background:transparent;border:1px solid transparent;border-radius:9px;
+  padding:9px 8px;cursor:pointer;transition:color .15s,background .15s,border-color .15s;
+  white-space:nowrap;
+}
+button:hover{color:var(--paper)}
+button:focus-visible{outline:2px solid #7b5cff;outline-offset:2px}
+.seg button[aria-pressed="true"]{background:rgba(255,255,255,.12);color:var(--paper)}
+.act{border-color:var(--edge);background:rgba(255,255,255,.04);flex:1 1 0}
+.act:hover{border-color:var(--edge-hot)}
+.act.primary{color:#0a0a12;background:var(--live);border-color:transparent;font-weight:700}
+.hidden{display:none !important}
+
+.slider{display:flex;align-items:center;gap:10px;padding:0 4px}
+.slider label{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mist)}
+input[type=range]{
+  flex:1;-webkit-appearance:none;appearance:none;height:22px;background:transparent;
+}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:rgba(255,255,255,.16)}
+input[type=range]::-moz-range-track{height:3px;border-radius:2px;background:rgba(255,255,255,.16)}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--paper);
+  margin-top:-6.5px;box-shadow:0 0 10px rgba(255,255,255,.4)
+}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:var(--paper)}
+
+.note{
+  font-family:var(--mono);font-size:10px;line-height:1.5;color:var(--mist);
+  letter-spacing:.03em;text-align:center;
+}
+.note.err{color:var(--warn)}
+
+@media (prefers-reduced-motion:reduce){
+  body::before{filter:blur(28px)}
+}
+@media (min-width:760px){
+  .stage{max-width:520px;margin:0 auto}
+  .card{width:min(60vw,360px)}
+}
+</style>
+</head>
+<body>
+
+<div class="stage">
+
+  <div class="hud">
+    <div class="mark"><b>Голограма</b></div>
+    <div class="state" id="state"><i class="dot"></i><span id="stateText">датчики вимкнено</span></div>
+  </div>
+
+  <div class="frame">
+    <div class="card fx-glitter" id="card">
+      <div class="art" id="art">
+        <svg viewBox="0 0 300 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Демонстраційна картка">
+          <defs>
+            <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0"   stop-color="#b8bed6"/>
+              <stop offset=".38" stop-color="#6d7495"/>
+              <stop offset=".62" stop-color="#8f96b6"/>
+              <stop offset="1"   stop-color="#3a3f5c"/>
+            </linearGradient>
+            <radialGradient id="core" cx=".5" cy=".42" r=".5">
+              <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+              <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+            </radialGradient>
+            <g id="ring">
+              <circle cx="150" cy="168" r="96" fill="none" stroke="#f2f4ff" stroke-opacity=".30" stroke-width="1"/>
+            </g>
+          </defs>
+
+          <rect width="300" height="400" fill="url(#plate)"/>
+
+          <g stroke="#0d0f1c" stroke-opacity=".22" stroke-width="1">
+            <path d="M0 40H300M0 80H300M0 120H300M0 160H300M0 200H300M0 240H300M0 280H300M0 320H300M0 360H300"/>
+          </g>
+
+          <g fill="none" stroke="#101326" stroke-opacity=".45">
+            <circle cx="150" cy="168" r="112" stroke-width="1.2"/>
+            <circle cx="150" cy="168" r="96"  stroke-width="6" stroke-opacity=".16"/>
+            <circle cx="150" cy="168" r="78"  stroke-width="1.2"/>
+            <circle cx="150" cy="168" r="54"  stroke-width="1.2"/>
+            <circle cx="150" cy="168" r="30"  stroke-width="1.2"/>
+          </g>
+
+          <g stroke="#f4f6ff" stroke-opacity=".55" stroke-width="1.4" stroke-linecap="round">
+            <path d="M150 32V70M150 266v38M22 168h40M238 168h40"/>
+            <path d="M59 77l28 28M241 77l-28 28M59 259l28-28M241 259l-28-28"/>
+          </g>
+
+          <circle cx="150" cy="168" r="86" fill="url(#core)" opacity=".55"/>
+          <path d="M150 118l42 50-42 50-42-50z" fill="#0e1122" fill-opacity=".55" stroke="#ffffff" stroke-opacity=".7" stroke-width="1.4"/>
+          <path d="M150 143l21 25-21 25-21-25z" fill="#ffffff" fill-opacity=".85"/>
+
+          <g font-family="ui-monospace,Menlo,monospace" fill="#0d0f1c" fill-opacity=".62">
+            <text x="26" y="330" font-size="9" letter-spacing="3.4">ДИФРАКЦІЙНА ПЛІВКА</text>
+            <text x="26" y="348" font-size="9" letter-spacing="3.4">КУТ 0°—40°</text>
+            <text x="26" y="372" font-size="19" letter-spacing="6" font-weight="700" fill="#f2f4ff" fill-opacity=".92">HOLO—01</text>
+            <text x="228" y="372" font-size="9" letter-spacing="2.6">ЗРАЗОК</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="lyr foil"></div>
+      <div class="lyr prism"></div>
+      <div class="lyr sparkle"></div>
+      <div class="lyr glare"></div>
+      <div class="edge"></div>
+    </div>
+  </div>
+
+  <div class="readout">
+    <span>β&nbsp;<b id="vB">—</b></span>
+    <div class="scale"></div>
+    <span>γ&nbsp;<b id="vG">—</b></span>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <div class="seg" role="group" aria-label="Тип ефекту">
+        <button type="button" data-fx="fx-foil" aria-pressed="false">Фольга</button>
+        <button type="button" data-fx="fx-prism" aria-pressed="false">Призма</button>
+        <button type="button" data-fx="fx-glitter" aria-pressed="true">Глітер</button>
+      </div>
+    </div>
+
+    <div class="slider">
+      <label for="power">Сила</label>
+      <input type="range" id="power" min="0" max="200" value="100" step="1">
+    </div>
+
+    <div class="row">
+      <button type="button" class="act primary" id="btnSensors">Увімкнути датчики</button>
+      <button type="button" class="act" id="btnCenter">Центрувати</button>
+    </div>
+
+    <div class="row">
+      <button type="button" class="act" id="btnPhoto">Своє фото</button>
+      <button type="button" class="act hidden" id="btnFull">На весь екран</button>
+      <button type="button" class="act hidden" id="btnReset">Повернути зразок</button>
+    </div>
+
+    <p class="note" id="note">Натисни «Увімкнути датчики» й нахиляй телефон. Без датчиків працює палець по картці.</p>
+    <input type="file" id="file" accept="image/*" class="hidden">
+  </div>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var card   = document.getElementById('card');
+  var art    = document.getElementById('art');
+  var stateEl= document.getElementById('state');
+  var stateTx= document.getElementById('stateText');
+  var note   = document.getElementById('note');
+  var vB     = document.getElementById('vB');
+  var vG     = document.getElementById('vG');
+  var file   = document.getElementById('file');
+  var btnSens= document.getElementById('btnSensors');
+  var btnCent= document.getElementById('btnCenter');
+  var btnPhot= document.getElementById('btnPhoto');
+  var btnFull= document.getElementById('btnFull');
+  var btnRst = document.getElementById('btnReset');
+  var power  = document.getElementById('power');
+  var root   = document.documentElement;
+
+  var RANGE = 32;            // ±град, що дає повний розмах ефекту
+  var EASE  = 0.14;          // згладжування
+  var targetX = 0, targetY = 0;   // цільові -1..1
+  var curX = 0, curY = 0;         // згладжені
+  var baseB = null, baseG = null; // нуль калібрування
+  var lastB = 0, lastG = 0;
+  var sensorLive = false;
+  var lastSensorAt = 0;
+  var pointerMode = false;
+  var lastTouchAt = 0;
+  var originalArt = art.innerHTML;
+  var objectUrl = null;
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ── стан ─────────────────────────────────────────── */
+  function setState(text, live){
+    stateTx.textContent = text;
+    stateEl.classList.toggle('on', !!live);
+  }
+  function setNote(text, isErr){
+    note.textContent = text;
+    note.classList.toggle('err', !!isErr);
+  }
+
+  /* ── орієнтація екрана ────────────────────────────── */
+  function screenAngle(){
+    if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number'){
+      return window.screen.orientation.angle;
+    }
+    return (typeof window.orientation === 'number') ? window.orientation : 0;
+  }
+
+  function clamp(v, lo, hi){ return v < lo ? lo : (v > hi ? hi : v); }
+
+  function onOrientation(e){
+    if (e.beta === null && e.gamma === null) return;
+    var b = e.beta  || 0;   // -180..180, нахил вперед/назад
+    var g = e.gamma || 0;   // -90..90,   нахил ліворуч/праворуч
+
+    lastB = b; lastG = g;
+    if (baseB === null){ baseB = b; baseG = g; }
+
+    var db = b - baseB;
+    var dg = g - baseG;
+
+    // нормалізація під поворот екрана
+    var a = screenAngle(), x, y;
+    if (a === 90)       { x =  db; y = -dg; }
+    else if (a === 270 || a === -90) { x = -db; y =  dg; }
+    else if (a === 180) { x = -dg; y = -db; }
+    else                { x =  dg; y =  db; }
+
+    targetX = clamp(x / RANGE, -1, 1);
+    targetY = clamp(y / RANGE, -1, 1);
+
+    sensorLive = true;
+    lastSensorAt = performance.now();
+    pointerMode = false;
+
+    vB.textContent = db.toFixed(1) + '°';
+    vG.textContent = dg.toFixed(1) + '°';
+  }
+
+  /* ── дозвіл iOS 13+ ───────────────────────────────── */
+  function needsPermission(){
+    return typeof DeviceOrientationEvent !== 'undefined' &&
+           typeof DeviceOrientationEvent.requestPermission === 'function';
+  }
+
+  function attachSensors(){
+    window.addEventListener('deviceorientation', onOrientation, true);
+    if ('ondeviceorientationabsolute' in window){
+      window.addEventListener('deviceorientationabsolute', onOrientation, true);
+    }
+    setState('очікую нахил', false);
+    setNote('Тримай телефон зручно і натисни «Центрувати» — це стане нулем.');
+    window.setTimeout(function(){
+      if (!sensorLive){
+        setState('датчиків немає', false);
+        setNote('Браузер не дає доступ до гіроскопа. Причина зазвичай — сторінка відкрита не по https. Веди пальцем по картці — ефект працює й так.', true);
+      }
+    }, 1600);
+  }
+
+  function enableSensors(){
+    if (needsPermission()){
+      DeviceOrientationEvent.requestPermission().then(function(res){
+        if (res === 'granted'){
+          attachSensors();
+          btnSens.classList.add('hidden');
+        } else {
+          setState('доступ відхилено', false);
+          setNote('Доступ до руху відхилено. Дозволити можна в Налаштування → Safari → Рух і орієнтація, тоді перезавантаж сторінку.', true);
+        }
+      }).catch(function(err){
+        setState('доступ недоступний', false);
+        setNote('iOS дозволяє датчики лише на https-сторінці. Поки що керуй пальцем: ' + (err && err.message ? err.message : 'запит відхилено'), true);
+      });
+    } else {
+      attachSensors();
+      btnSens.classList.add('hidden');
+    }
+    keepAwake();
+  }
+
+  btnSens.addEventListener('click', enableSensors);
+
+  btnCent.addEventListener('click', function(){
+    if (sensorLive){
+      baseB = lastB; baseG = lastG;
+      targetX = 0; targetY = 0;
+      setNote('Нуль записано в поточному положенні.');
+    } else {
+      targetX = 0; targetY = 0;
+      setNote('Датчики не активні — центр повернуто вручну.');
+    }
+  });
+
+  /* ── керування пальцем / мишею (запасний режим) ───── */
+  function pointerFromEvent(e){
+    var r = card.getBoundingClientRect();
+    var px = (e.clientX - r.left) / r.width;
+    var py = (e.clientY - r.top)  / r.height;
+    targetX = clamp((px - 0.5) * 2, -1, 1);
+    targetY = clamp((0.5 - py) * 2, -1, 1);
+    pointerMode = true;
+    lastTouchAt = performance.now();
+    vB.textContent = (targetY * RANGE).toFixed(1) + '°';
+    vG.textContent = (targetX * RANGE).toFixed(1) + '°';
+  }
+
+  var dragging = false;
+  card.addEventListener('pointerdown', function(e){
+    dragging = true;
+    if (card.setPointerCapture) { try { card.setPointerCapture(e.pointerId); } catch(_){} }
+    pointerFromEvent(e);
+  });
+  card.addEventListener('pointermove', function(e){
+    if (dragging || e.pointerType === 'mouse') pointerFromEvent(e);
+  });
+  window.addEventListener('pointerup', function(){ dragging = false; });
+  window.addEventListener('pointercancel', function(){ dragging = false; });
+
+  /* ── цикл малювання ───────────────────────────────── */
+  function frame(now){
+    // легке погойдування, коли нічого не керує ефектом
+    if (!sensorLive && !reduced && !dragging && (now - lastTouchAt > 2600)){
+      targetX = Math.sin(now / 2200) * 0.55;
+      targetY = Math.cos(now / 3100) * 0.35;
+    }
+    if (sensorLive && now - lastSensorAt > 2500){
+      sensorLive = false;
+      setState('сигнал зник', false);
+    }
+
+    curX += (targetX - curX) * EASE;
+    curY += (targetY - curY) * EASE;
+
+    root.style.setProperty('--nx', curX.toFixed(4));
+    root.style.setProperty('--ny', curY.toFixed(4));
+
+    if (sensorLive && stateEl.className.indexOf('on') === -1){
+      setState('датчики активні', true);
+      setNote('Нахиляй телефон — плівка ловить світло під різними кутами.');
+      btnSens.classList.add('hidden');
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  /* ── пресети ефекту ───────────────────────────────── */
+  var fxButtons = document.querySelectorAll('[data-fx]');
+  Array.prototype.forEach.call(fxButtons, function(btn){
+    btn.addEventListener('click', function(){
+      Array.prototype.forEach.call(fxButtons, function(b){
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+      card.className = 'card ' + btn.getAttribute('data-fx');
+    });
+  });
+
+  power.addEventListener('input', function(){
+    root.style.setProperty('--power', (Number(power.value) / 100).toFixed(2));
+  });
+
+  /* ── своє фото ────────────────────────────────────── */
+  function loadImage(f){
+    if (!f || !/^image\//.test(f.type)){
+      setNote('Це не зображення. Підійде JPG, PNG, WEBP або HEIC.', true);
+      return;
+    }
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = URL.createObjectURL(f);
+    var img = new Image();
+    img.onload = function(){
+      art.innerHTML = '';
+      art.appendChild(img);
+      var ratio = img.naturalWidth / img.naturalHeight;
+      card.style.aspectRatio = ratio.toFixed(4);
+      card.style.width = ratio > 1 ? 'min(90vw, 420px)' : 'min(84vw, 330px)';
+      btnRst.classList.remove('hidden');
+      setNote('Фото на місці. Світлі та контрастні знімки блищать найкраще.');
+    };
+    img.onerror = function(){
+      setNote('Не вдалося прочитати файл. Спробуй інший формат — надійніше JPG або PNG.', true);
+    };
+    img.alt = 'Ваше зображення';
+    img.src = objectUrl;
+  }
+
+  btnPhot.addEventListener('click', function(){ file.click(); });
+  file.addEventListener('change', function(){ if (file.files && file.files[0]) loadImage(file.files[0]); });
+
+  btnRst.addEventListener('click', function(){
+    if (objectUrl){ URL.revokeObjectURL(objectUrl); objectUrl = null; }
+    art.innerHTML = originalArt;
+    card.style.aspectRatio = '3/4';
+    card.style.width = 'min(84vw, 330px)';
+    btnRst.classList.add('hidden');
+    setNote('Повернуто зразок.');
+  });
+
+  ['dragenter','dragover'].forEach(function(t){
+    card.addEventListener(t, function(e){ e.preventDefault(); card.classList.add('drop'); });
+  });
+  ['dragleave','drop'].forEach(function(t){
+    card.addEventListener(t, function(e){ e.preventDefault(); card.classList.remove('drop'); });
+  });
+  card.addEventListener('drop', function(e){
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) loadImage(e.dataTransfer.files[0]);
+  });
+
+  /* ── повний екран і підсвітка ─────────────────────── */
+  if (document.documentElement.requestFullscreen){
+    btnFull.classList.remove('hidden');
+    btnFull.addEventListener('click', function(){
+      if (document.fullscreenElement){
+        document.exitFullscreen();
+        btnFull.textContent = 'На весь екран';
+      } else {
+        document.documentElement.requestFullscreen().then(function(){
+          btnFull.textContent = 'Вийти з екрана';
+        }).catch(function(){
+          setNote('Браузер не пустив у повноекранний режим.', true);
+        });
+      }
+    });
+  }
+
+  function keepAwake(){
+    if (navigator.wakeLock && navigator.wakeLock.request){
+      navigator.wakeLock.request('screen').catch(function(){ /* не критично */ });
+    }
+  }
+
+  /* ── старт ────────────────────────────────────────── */
+  if (!needsPermission() && window.DeviceOrientationEvent){
+    // Android і десктоп: пробуємо одразу, кнопка лишається як запасний варіант
+    attachSensors();
+  } else if (!window.DeviceOrientationEvent){
+    setState('датчиків немає', false);
+    setNote('Пристрій не повідомляє про гіроскоп. Веди пальцем або мишею по картці.', true);
+    btnSens.classList.add('hidden');
+  }
+
+  document.addEventListener('gesturestart', function(e){ e.preventDefault(); });
+})();
+</script>
+</body>
+</html>
